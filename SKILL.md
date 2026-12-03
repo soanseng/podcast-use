@@ -210,7 +210,7 @@ Only when mode is `publish` or user asks. Order:
 2. Subtitles (`final.srt`)
 3. Cover art (ask text-in-image + style first)
 4. YouTube static video
-5. Reels candidates → user pick → render; each reel also gets a caption (~100 字 post text, `reels/<id>.txt`)
+5. Reels candidates → user pick → render; each reel also gets a caption (~100 字 post text, collected in `reels/captions.md`)
 6. `show_notes.md`, `timestamps.txt`, `youtube_description.md`
 7. Social posts: `facebook_post.md` (~2000 chars), `threads_post.md` (<=500 chars)
 
@@ -259,7 +259,7 @@ source_dir/
     ├── cover_prompt.md
     ├── podcast_cover_prompt.md
     ├── reels_plan.json
-    └── reels/                 # <id>.m4a/.srt/.png/.mp4 + <id>.txt caption (~100 字)
+    └── reels/                 # <id>.m4a/.srt/.png/.mp4 + captions.md (~100 字 per reel)
 ```
 
 ## Common mistakes

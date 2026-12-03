@@ -377,7 +377,7 @@ helpers/                     # executable tools
 | `punctuate_words_local.py` | Word-level punctuation pass for cue breaks |
 | `render_youtube_video.py` | Static-image YouTube MP4 |
 | `init_reels_plan.py` | Reels plan skeleton |
-| `render_reels.py` | Vertical short videos + per-reel caption file (`reels/<id>.txt`) |
+| `render_reels.py` | Vertical short videos + reel captions (`reels/captions.md`) |
 | `generate_image.py` | Local image generation |
 | `init_deliverables.py` | Show notes / timestamps skeletons |
 

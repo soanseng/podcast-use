@@ -40,3 +40,17 @@ def test_plan_without_caption_stops_before_rendering(
     assert "reel_02" in str(excinfo.value)
     assert "reel_01" not in str(excinfo.value)
     assert not (edit_dir / "reels").exists()
+
+
+def test_captions_file_lists_every_reel_with_its_title(edit_dir: Path) -> None:
+    reels = [
+        {"id": "reel_01", "title": "越努力越痛苦", "caption": "第一則說明"},
+        {"id": "reel_02", "caption": "第二則說明"},
+    ]
+    output = edit_dir / "captions.md"
+
+    render_reels.write_captions(reels, output)
+
+    text = output.read_text(encoding="utf-8")
+    assert "## reel_01 — 越努力越痛苦\n\n第一則說明" in text
+    assert "## reel_02\n\n第二則說明" in text

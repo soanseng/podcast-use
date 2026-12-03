@@ -23,6 +23,19 @@ def caption_length_warning(caption: str) -> str | None:
     return f"caption is {count} chars; target ~100 ({lo}-{hi})"
 
 
+def write_captions(reels: list[dict], output_path: Path) -> None:
+    """Write every reel's post caption to one file, warning on lengths far from ~100."""
+    lines = ["# Reel captions", ""]
+    for reel in reels:
+        caption = str(reel["caption"]).strip()
+        warning = caption_length_warning(caption)
+        if warning:
+            print(f"warning: reel {reel['id']} {warning}")
+        title = str(reel.get("title", "")).strip()
+        lines += [f"## {reel['id']}" + (f" — {title}" if title else ""), "", caption, ""]
+    output_path.write_text("\n".join(lines), encoding="utf-8")
+
+
 def run(cmd: list[str]) -> None:
     subprocess.run(cmd, check=True)
 
@@ -219,6 +232,7 @@ def main() -> None:
 
     reels_dir = edit_dir / "reels"
     reels_dir.mkdir(parents=True, exist_ok=True)
+    write_captions(reels, reels_dir / "captions.md")
     image_model = (
         "gemini-3.1-flash-image-preview"
         if args.image_provider == "gemini" and args.image_model == "gpt-image-2"
@@ -242,10 +256,6 @@ def main() -> None:
         duration = end - start
         if duration < 30 or duration > 60:
             print(f"warning: reel {reel_id} duration is {duration:.1f}s; recommended 30-60s")
-        caption = str(reel["caption"]).strip()
-        warning = caption_length_warning(caption)
-        if warning:
-            print(f"warning: reel {reel_id} {warning}")
 
         source_audio = audio_map[source]
         words = load_words(edit_dir, source)
@@ -257,7 +267,6 @@ def main() -> None:
         reel_srt = reels_dir / f"{reel_id}.srt"
         reel_image = reels_dir / f"{reel_id}.png"
         reel_output = reels_dir / f"{reel_id}.mp4"
-        (reels_dir / f"{reel_id}.txt").write_text(caption + "\n", encoding="utf-8")
 
         extract_audio_clip(source_audio, start, end, reel_audio)
         cues = build_clip_cues(clip_words, clip_start=start, max_words=max(1, args.max_words))

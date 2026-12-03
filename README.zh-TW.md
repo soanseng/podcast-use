@@ -350,7 +350,7 @@ helpers/                 # 可執行工具
 | `refine_srt_local.py` | 字幕校正（本地 qwen36-genesis） |
 | `punctuate_words_local.py` | word-level 標點 pass（斷點對齊標點） |
 | `render_youtube_video.py` | YouTube 靜態影片 |
-| `render_reels.py` | 直式短影片 + 每則 reel 說明文字（`reels/<id>.txt`） |
+| `render_reels.py` | 直式短影片 + reel 說明文字（`reels/captions.md`） |
 | `generate_image.py` | 本地生圖 |
 | `init_deliverables.py` | 文案骨架 |
 
