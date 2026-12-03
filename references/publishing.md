@@ -138,6 +138,13 @@ uv run helpers/render_reels.py /path/to/audio.wav --edit-dir /path/to/edit --gen
 
 Each reel should usually be 30–60s, one idea, strong opening hook, with subtitles.
 
+Reels cut the source timeline (raw WAV + its transcript). `render_reels.py` runs each clip through
+the same spoken-word chain as `final.mp3`, folds it to identical L/R, and adds short edge fades, so
+clips land near −16 LUFS even from a quiet one-mic recording. Pass `--no-process` only when the
+source audio is already processed. Video defaults to 25 fps: the reel keeps its full audio.
+Pick clip ends in a pause; when the next sentence follows without one, end right after the last
+syllable (the fade covers the join) and listen to it.
+
 Caption (`caption` in `reels_plan.json`, collected in `reels/captions.md`):
 
 - ~100 characters, one idea: the reel's hook in plain words + why it matters + listen link placeholder

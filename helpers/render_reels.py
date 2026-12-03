@@ -7,8 +7,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-from build_subtitles import chunk_words, format_srt_timestamp, load_words
+from build_subtitles import chunk_words, cue_text, format_srt_timestamp, load_words
 from generate_image import generate_image_file
+from render_audio import build_podcast_filter_chain
+
+CLIP_FADE_IN = 0.03
+CLIP_FADE_OUT = 0.08
 
 # Each reel ships with a post caption of about 100 characters (zh: ~100 字).
 REEL_CAPTION_CHARS = (80, 130)
@@ -60,9 +64,7 @@ def build_clip_cues(words: list[dict], clip_start: float, max_words: int) -> lis
             continue
         start = chunk[0]["start"] - clip_start
         end = chunk[-1]["end"] - clip_start
-        text = " ".join(item["word"] for item in chunk)
-        text = text.replace(" ,", ",").replace(" .", ".").replace(" ?", "?").replace(" !", "!")
-        cues.append({"start": start, "end": max(start + 0.2, end), "text": text})
+        cues.append({"start": start, "end": max(start + 0.2, end), "text": cue_text(chunk)})
     return cues
 
 
@@ -78,17 +80,54 @@ def write_srt(cues: list[dict], output_path: Path) -> None:
     output_path.write_text("\n".join(lines))
 
 
-def extract_audio_clip(source_audio: Path, start: float, end: float, output_path: Path) -> None:
+def clip_audio_filter(duration: float, *, process: bool) -> str:
+    """Filter for one reel clip: mono fold, the episode's spoken-word chain, edge fades.
+
+    Reels cut the raw source, so without the chain a clip ships unleveled (e.g. -33 dB RMS)
+    and a one-mic stereo recording keeps its voice in one ear.
+    """
+    filters = ["aformat=channel_layouts=mono"]
+    if process:
+        filters += build_podcast_filter_chain(
+            denoise=True,
+            post_denoise=True,
+            leveler=True,
+            highpass_hz=80,
+            lowpass_hz=13500,
+            equalizer=True,
+            compressor=True,
+            normalize=True,
+            limiter=True,
+        )
+    fade_out = min(CLIP_FADE_OUT, duration / 2)
+    filters += [
+        f"afade=t=in:d={min(CLIP_FADE_IN, duration / 2):.3f}",
+        f"afade=t=out:st={duration - fade_out:.3f}:d={fade_out:.3f}",
+    ]
+    return ",".join(filters)
+
+
+def extract_audio_clip(
+    source_audio: Path, start: float, end: float, output_path: Path, *, process: bool = True
+) -> None:
+    duration = end - start
     run(
         [
             "ffmpeg",
             "-y",
-            "-i",
-            str(source_audio),
+            # input-side seek: the clip starts at t=0, so fade times are clip-relative
             "-ss",
             f"{start:.3f}",
-            "-to",
-            f"{end:.3f}",
+            "-t",
+            f"{duration:.3f}",
+            "-i",
+            str(source_audio),
+            "-af",
+            clip_audio_filter(duration, process=process),
+            "-ac",
+            "2",
+            "-ar",
+            "48000",  # loudnorm resamples internally; without this the clip ships at 96 kHz
             "-c:a",
             "aac",
             "-b:a",
@@ -119,11 +158,12 @@ def render_reel_video(
     intro: str,
     preset: str,
     fps: int,
+    duration: float,
 ) -> None:
     filter_parts = [
         "scale=1080:1920:force_original_aspect_ratio=increase",
         "crop=1080:1920",
-        "drawbox=x=0:y=0:w=iw:h=260:color=black@0.30:t=fill",
+        "drawbox=x=0:y=0:w=iw:h=260:color=black@0.60:t=fill",
     ]
     if intro.strip():
         filter_parts.append(
@@ -164,7 +204,10 @@ def render_reel_video(
             "192k",
             "-pix_fmt",
             "yuv420p",
-            "-shortest",
+            # -t caps the looped still image. No -shortest: it cuts the audio back to the
+            # last whole video frame (up to 1 s at 1 fps, clipping the final syllable).
+            "-t",
+            f"{duration:.3f}",
             str(output_path),
         ]
     )
@@ -201,7 +244,12 @@ def main() -> None:
         default="",
         help="Fallback image model. Defaults to Gemini fallback only when provider=gemini.",
     )
-    parser.add_argument("--max-words", type=int, default=6, help="Max words per subtitle cue")
+    parser.add_argument(
+        "--max-words",
+        type=int,
+        default=12,
+        help="Hard cap of words per cue (zh tokens are often single characters); cues also break on punctuation, pauses, and 3.5 s",
+    )
     parser.add_argument(
         "--preset",
         default="veryfast",
@@ -210,8 +258,13 @@ def main() -> None:
     parser.add_argument(
         "--fps",
         type=int,
-        default=1,
-        help="Output frame rate for static-image reels. Defaults to 1 fps",
+        default=25,
+        help="Output frame rate for static-image reels (default 25: the video ends within one frame of the audio)",
+    )
+    parser.add_argument(
+        "--no-process",
+        action="store_true",
+        help="Skip the spoken-word chain on clip audio (source is already processed); mono fold and fades still apply",
     )
     args = parser.parse_args()
 
@@ -268,7 +321,7 @@ def main() -> None:
         reel_image = reels_dir / f"{reel_id}.png"
         reel_output = reels_dir / f"{reel_id}.mp4"
 
-        extract_audio_clip(source_audio, start, end, reel_audio)
+        extract_audio_clip(source_audio, start, end, reel_audio, process=not args.no_process)
         cues = build_clip_cues(clip_words, clip_start=start, max_words=max(1, args.max_words))
         write_srt(cues, reel_srt)
 
@@ -299,6 +352,7 @@ def main() -> None:
             intro=reel.get("intro", "").strip(),
             preset=args.preset,
             fps=args.fps,
+            duration=duration,
         )
         print(f"rendered reel: {reel_output}")
 
