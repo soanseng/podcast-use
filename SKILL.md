@@ -71,9 +71,26 @@ Update `edit/STATUS.md` after each phase.
 ```bash
 ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 /path/to/audio.wav
 uv run helpers/init_status.py --edit-dir /path/to/edit
+# Channel balance: voice must reach both ears (Zoom P4 / one-mic-into-stereo recordings fail this).
+# A failing source at inventory is expected for one-mic recordings — the render folds it;
+# the gate matters for deliverables (publishing QA).
+uv run helpers/check_channels.py /path/to/audio.wav
 ```
 
+`render_audio.py --channels auto` (default) folds the voice to identical L/R: a dead channel
+(>20 dB below the other AND below −50 dBFS) is dropped, the live one is copied to both sides;
+anything else stereo is averaged, so a quiet-but-real second mic survives. `brand_audio.py wrap`
+refuses an imbalanced episode. Before any upload, run `check_channels.py` on every deliverable:
+talk-only files (`final.mp3`, reels) must be ~0 dB L/R spread at the default 1 dB tolerance;
+music-mixed ones (`final_branded.mp3`, `final.mp4`) pass with `--tolerance-db 3`. Listening
+with only the right ear must carry the voice (EP211 shipped with voice only on the left;
+single-ear and mono listeners heard nothing).
+
 Ask: single vs multi speaker, target length, cleanup vs restructure, publish or not.
+
+Default show is 析心事務所 (https://anatomind.com, host 陳璿丞醫師). Read
+[references/show-profile.md](references/show-profile.md) first: glossary seeds, listen link,
+header/footer, music credit, and the room-tone habit.
 
 ### 2. Transcribe + pack + analyze
 
@@ -99,7 +116,8 @@ Inputs over 48 MiB are transcoded to 16 kHz mono mp3 before upload; word timesta
 `build_subtitles.py` requires `transcripts/<stem>.json['words']` to produce cues for a source;
 `validate_edl.py` only warns and skips word-boundary checks when words are missing.
 
-Cue breakpoints: run `punctuate_words_local.py` on the transcript first, so cues break on
+Cue breakpoints: start `punctuate_words_local.py` in the background right after transcription
+(it is slow on the local model: 60 words took 86 s on 261105), so cues break on
 punctuation with exact word timings (no interpolation). `build_subtitles.py` additionally breaks
 at silence gaps (`--max-gap`, default 0.35 s) and a duration cap (`--max-cue-seconds`, default 3.5 s);
 `--max-words` (default 24) is only the hard cap. CJK tokens are joined without spaces.
@@ -202,6 +220,41 @@ Default spoken-word chain: denoise → level → HPF/LPF → EQ → compress →
 - Preview skips heavy processing and writes `edit/preview.mp3`
 - Global edge pad: `--edge-pad-ms` (default 40)
 
+#### Header / footer music
+
+After the final render, wrap the talk with the header (voice intro over a music bed) and the footer
+(music that enters under the closing talk, then swells and fades out):
+
+```bash
+uv run helpers/brand_audio.py wrap /path/to/edit/final.mp3   # → final_branded.mp3 + final_branded.json
+```
+
+- `PODCAST_HEADER` / `PODCAST_FOOTER` in `.env` give the default files; `--header` / `--footer` override.
+- `--overlap` (default 6 s): the footer starts this long before the talk ends, ducked by `--bed-db` (-18), then swells over `--ramp`.
+- Listen to the overlap: if the footer covers the closing words, lower `--overlap` or `--bed-db`.
+- **The header shifts every timestamp.** Three timelines exist; never mix them:
+
+  | Timeline | Used by | Shift |
+  |---|---|---|
+  | source (raw WAV) | transcript, EDL, `reels_plan.json` (reels cut the raw WAV) | — |
+  | talk (`final.mp3`) | `final.srt` | EDL cuts (pre-roll removed, etc.) |
+  | branded (`final_branded.mp3`, `final.mp4`) | `final_branded.srt`, `timestamps.txt`, YouTube chapters | talk + `header_seconds` |
+
+  Build branded subtitles with `build_subtitles.py --branded` (reads `header_seconds` from
+  `final_branded.json`, writes `final_branded.srt`). Chapters: branded = talk time + `header_seconds`;
+  with only a leading pre-roll cut, branded = source − (pre-roll end − edge pad) + `header_seconds`.
+  The first chapter is `00:00 片頭`. Check: first branded cue ≈ `header_seconds` + first word in talk time.
+  The branded video must use `final_branded.srt`, never `final.srt`.
+- Rebuild the assets only when the user asks:
+  `brand_audio.py header --voice header.WAV --music "Jellyfish in Space.mp3" -o header_jellyfish.ogg` and
+  `brand_audio.py footer --music "Jellyfish in Space.mp3" -o footer_jellyfish.ogg` (defaults: the 17.13 s closing phrase).
+- Music needs attribution. Copy the line from `CREDITS.md` next to the music files into
+  `show_notes.md` and `youtube_description.md`. Never invent a license.
+- License gate: read the license in `CREDITS.md` before any release. The current theme
+  ("Jellyfish in Space", Kevin MacLeod) is CC BY 4.0: voice-over/remix and audio-only feeds are
+  allowed. Attribution must note the modification, and the composer asks for a voiced credit in
+  podcasts (see `CREDITS.md`).
+
 ### 6. Packaging (second stage)
 
 Only when mode is `publish` or user asks. Order:
@@ -218,14 +271,20 @@ Only when mode is `publish` or user asks. Order:
 # word-level punctuation pass first (cues then break on punctuation, exact timings):
 uv run helpers/punctuate_words_local.py /path/to/edit/transcripts/episode.json
 
-uv run helpers/build_subtitles.py /path/to/audio.wav --edit-dir /path/to/edit
-# optional auto refine (local qwen36-genesis via LiteLLM):
-uv run helpers/build_subtitles.py /path/to/audio.wav --edit-dir /path/to/edit --refine-local
-# optional auto refine (Groq):
-uv run helpers/build_subtitles.py /path/to/audio.wav --edit-dir /path/to/edit --refine-groq
+uv run helpers/build_subtitles.py /path/to/audio.wav --edit-dir /path/to/edit --branded
+# REQUIRED refine pass: fixes ASR wording AND adds punctuation inside each cue (keeps cue count + timing).
+# Local proxy (40 cues ≈ 21 s; 1555 cues ≈ 15 min):
+uv run helpers/refine_srt_local.py /path/to/edit/final_branded.srt --edit-dir /path/to/edit \
+  --base-url http://100.102.183.27:4000/v1 --model qwen36-genesis --batch-size 40
+# or Groq:
+uv run helpers/build_subtitles.py /path/to/audio.wav --edit-dir /path/to/edit --branded --refine-groq
 ```
 
-After `final.srt`, refine wording only (keep cue count + timestamps). Prefer glossary terms; for zh-Hant projects prefer Traditional Chinese.
+Never ship subtitles without punctuation: if the word-level pass is skipped, the refine pass must
+still run. Spot-check the first cues: names from the glossary (e.g. 析心事務所, guest name) and
+full-width ，。？ present. Prefer glossary terms; for zh-Hant projects prefer Traditional Chinese.
+`final.srt` (talk only) has the same cues in the same order: copy the refined text across by cue
+index instead of refining twice.
 
 Details:
 
@@ -251,6 +310,8 @@ source_dir/
     ├── final.mp3
     ├── final.srt
     ├── final.mp4
+    ├── final_branded.mp3      # header + talk + footer (brand_audio.py wrap)
+    ├── final_branded.json     # header offset, footer start
     ├── show_notes.md
     ├── timestamps.txt
     ├── youtube_description.md
@@ -271,6 +332,10 @@ source_dir/
 - Confident speaker labels without diarization or manual review
 - Final render from `edl.draft.json` without approval
 - Inventing sponsor links / CTAs
+- Branded audio without the music credit in show notes / description
+- Uploading raw image-tool output (1024²/1536², RGBA) as podcast art: Apple needs a square
+  1400–3000 px RGB image without alpha, or the episode shows no artwork. Export `podcast_cover.jpg` at 3000²
+  per [references/images.md](references/images.md) (Apple artwork gate) and ffprobe it before upload.
 
 ## Red flags — stop and re-center
 
@@ -288,12 +353,14 @@ source_dir/
 | `transcribe_local.py` | Taigi ASR via local LiteLLM proxy |
 | `pack_transcripts.py` | Readable packed transcript |
 | `analyze_audio.py` | Silence / filler / retake hints |
+| `check_channels.py` | Per-channel RMS report; gate for L/R balance |
 | `validate_edl.py` | Boundary + duration checks |
 | `approve_edl.py` | draft → approved |
 | `render_audio.py` | Preview/final audio from EDL |
+| `brand_audio.py` | Header/footer music: build header + footer, wrap the final episode |
 | `build_subtitles.py` | Output-timeline SRT |
 | `refine_srt_groq.py` | Optional SRT wording pass (Groq) |
-| `refine_srt_local.py` | Optional SRT wording pass (local LiteLLM) |
+| `refine_srt_local.py` | Required SRT pass: ASR wording fixes + punctuation (local LiteLLM) |
 | `punctuate_words_local.py` | Word-level punctuation pass for punctuation-aligned cues |
 | `render_youtube_video.py` | Static-image MP4 |
 | `generate_image.py` | Local cover/reel images |
@@ -314,6 +381,7 @@ Run any helper with `--help` for flags. Prefer that over inventing options.
 | `LITELLM_MASTER_KEY` | — | Required proxy master key |
 | `PODCAST_ASR_MODEL` | `breeze-asr-26-taigi` | Taigi ASR model |
 | `PODCAST_REFINE_MODEL` | `qwen36-genesis` | Subtitle refinement model |
+| `PODCAST_HEADER` / `PODCAST_FOOTER` | — | Header/footer music for `brand_audio.py wrap` |
 
 Always call the proxy on `:4000` with the master key; the `:8001` api_base in the
 model metadata is proxy-internal routing only.

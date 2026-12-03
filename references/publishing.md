@@ -17,12 +17,36 @@ Use only in `publish` mode or when the user explicitly asks for upload assets.
 ## Order
 
 1. Lock edit (`edl.approved.json`) and render final audio
-2. Build subtitles
-3. Cover art (YouTube 16:9; podcast 1:1 optional)
-4. YouTube video
-5. Reel candidates → user selection → render
-6. Metadata files
-7. Social posts: `facebook_post.md` (~2000 chars), `threads_post.md` (<=500 chars)
+2. Wrap with header/footer music when the show uses it (`brand_audio.py wrap`)
+3. Build subtitles (`--offset-seconds` = header length when wrapped)
+4. Cover art (YouTube 16:9; podcast 1:1 optional)
+5. YouTube video
+6. Reel candidates → user selection → render
+7. Metadata files
+8. Social posts: `facebook_post.md` (~2000 chars), `threads_post.md` (<=500 chars)
+
+## Header / footer music
+
+```bash
+uv run helpers/brand_audio.py wrap /path/to/edit/final.mp3
+# subtitles + video on the branded timeline:
+uv run helpers/build_subtitles.py /path/to/audio.wav --edit-dir /path/to/edit --branded
+# → final_branded.srt, shifted by header_seconds from final_branded.json
+uv run helpers/render_youtube_video.py /path/to/audio.wav --edit-dir /path/to/edit \
+  --image /path/to/edit/cover.png \
+  --audio-input /path/to/edit/final_branded.mp3 --subtitles /path/to/edit/final_branded.srt
+```
+
+`final.srt` matches `final.mp3` (talk only). `final_branded.srt` matches `final_branded.mp3` and
+`final.mp4`. `timestamps.txt` and YouTube chapters use the branded timeline (talk time +
+`header_seconds`), starting with `00:00 片頭`.
+
+Music credit is required in `show_notes.md` and `youtube_description.md`. Copy it from the
+`CREDITS.md` next to the music files. Current theme: "Jellyfish in Space" by Kevin MacLeod
+(incompetech.com), CC BY 4.0 — allows voice-over remix and audio-only feeds; the credit must note
+the modification. For audio-only episodes the composer asks for a voiced credit (wording in
+`CREDITS.md`). Spotify may false-flag incompetech tracks; dispute via "I have a license" with
+licensor "Kelvin Ruijters t/as Frequency".
 
 ## Subtitles
 
@@ -37,7 +61,8 @@ uv run helpers/build_subtitles.py /path/to/audio.wav --edit-dir /path/to/edit --
 Refinement rules:
 
 - Keep cue count and timestamps unchanged
-- Fix wording only
+- Fix wording and always add punctuation (zh-Hant full-width ，。？！、；：); refine is required, not optional
+- Local proxy: pass `--base-url http://100.102.183.27:4000/v1` explicitly (`.env` is not shell-exported, and `PODCAST_REFINE_BASE_URL` may point to a cloud provider). Local URLs use `LITELLM_MASTER_KEY`, thinking off, no cloud reasoning setting
 - Prefer glossary spellings
 - zh-Hant projects: prefer Traditional Chinese
 - If uncertain, leave original text
@@ -86,6 +111,7 @@ dropping it makes the model think and burn the whole budget on reasoning.
 
 - Output timeline, not source timeline
 - Format: `00:00 Topic`
+- Branded audio: add the header length to every entry
 
 ### `youtube_description.md`
 
@@ -93,6 +119,7 @@ dropping it makes the model think and burn the whole budget on reasoning.
 2. Short summary
 3. Timestamps
 4. Links / CTAs (placeholders OK; do not invent)
+5. Music credit when the audio is branded
 
 ### `facebook_post.md`
 
@@ -160,3 +187,11 @@ Caption (`caption` in `reels_plan.json`, collected in `reels/captions.md`):
 - [ ] Subtitles readable; glossary names correct
 - [ ] Timestamps are output-relative
 - [ ] No fabricated speaker labels or links
+- [ ] Music credit present when header/footer music is used
+- [ ] `uv run helpers/check_channels.py edit/final.mp3 reels/*.m4a reels/*.mp4` passes at the
+      default 1 dB tolerance (talk-only, folded to identical L/R).
+- [ ] `uv run helpers/check_channels.py edit/final_branded.mp3 edit/final.mp4 --tolerance-db 3`
+      passes (music-mixed outputs whose stereo beds can differ slightly by design).
+      Right ear alone must carry the voice. EP211 shipped with voice on the left only —
+      single-ear and mono listeners heard nothing. Fix: re-render with
+      `render_audio.py --channels auto` (default), re-wrap, re-check.

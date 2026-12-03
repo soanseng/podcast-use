@@ -16,12 +16,34 @@ visual.
 | Asset | Path | Frame |
 |-------|------|-------|
 | YouTube cover | `edit/cover.png` or `.jpg` | 16:9 |
-| Podcast cover | `edit/podcast_cover.png` or `.jpg` | 1:1, ≥1400×1400 |
+| Podcast cover | `edit/podcast_cover.jpg` | 1:1, **3000×3000** RGB JPEG (Apple gate below) |
 | YouTube prompt | `edit/cover_prompt.md` | — |
 | Podcast prompt | `edit/podcast_cover_prompt.md` | — |
 
 Podcast cover defaults to **episode-specific** art unless user wants show-level branding.  
 Do not reuse a 16:9 YouTube composition unchanged for square covers.
+
+## Apple Podcasts artwork gate (show and episode art)
+
+Apple silently drops artwork outside spec; the episode then shows no image.
+EP 211 (1254²) and EP 212 (1024²) failed exactly this way (2026-11-25).
+
+- Square, **1400×1400 to 3000×3000 px**; export 3000×3000.
+- JPEG or PNG with a matching extension; **RGB, no alpha channel**.
+- Image tools emit 1024²/1536² RGBA PNGs: never upload them directly. Always export:
+
+```bash
+ffmpeg -y -i edit/podcast_cover_src.png \
+  -vf "scale=3000:3000:flags=lanczos,format=rgb24,format=yuvj420p" -q:v 3 \
+  edit/podcast_cover.jpg
+ffprobe -v error -show_entries stream=width,height,pix_fmt -of compact=p=0 edit/podcast_cover.jpg
+# expect: width=3000|height=3000|pix_fmt=yuvj420p
+```
+
+- Replacing already-published art: Apple caches by URL. Upload under a **new filename**
+  (e.g. `ep-212-…-3000.jpg`) and update the episode's `<itunes:image href>`; overwriting
+  the same URL may not refresh.
+- Verify the live file after upload: `curl -sL <url> -o /tmp/a && ffprobe … /tmp/a`.
 
 ## Style directions (examples)
 
