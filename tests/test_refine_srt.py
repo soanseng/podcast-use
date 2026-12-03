@@ -289,17 +289,11 @@ def test_chat_json_retries_low_when_thinking_cannot_be_disabled() -> None:
     assert client.completions.calls[2]["reasoning_effort"] == "low"
 
 
-def test_refine_batch_keeps_cues_the_model_replaced() -> None:
-    # 261203: the model answered a reel batch with the episode's opening lines.
-    cues = [
-        {"index": 1, "timing": "00:00:01,000 --> 00:00:02,000", "text": "他那時候就特地來了郵院就是"},
-        {"index": 2, "timing": "00:00:02,000 --> 00:00:03,000", "text": "有時候阻礙你的就是這些制度"},
-    ]
-    reply = (
-        '{"cues":[{"index":1,"text":"他那時候就特地來了友院，"},'
-        '{"index":2,"text":"大家好，今天也要來講一下為什麼我要出這本書。"}]}'
-    )
-    output = refine_batch(
+def _refine(cues: list[dict], texts: list[str]) -> list[dict]:
+    import json
+
+    reply = json.dumps({"cues": [{"index": c["index"], "text": t} for c, t in zip(cues, texts)]}, ensure_ascii=False)
+    return refine_batch(
         client=_Client([_Response(reply)]),
         model="m",
         fallback_model=None,
@@ -308,8 +302,28 @@ def test_refine_batch_keeps_cues_the_model_replaced() -> None:
         glossary_terms=[],
         reference_context="",
     )
-    assert output[0]["text"] == "他那時候就特地來了友院，"  # real correction kept
-    assert output[1]["text"] == "有時候阻礙你的就是這些制度"  # replacement rejected
+
+
+def _plain(*texts: str) -> list[dict]:
+    return [
+        {"index": i, "timing": f"00:00:0{i},000 --> 00:00:0{i},900", "text": t} for i, t in enumerate(texts, start=1)
+    ]
+
+
+def test_refine_batch_rejects_a_batch_the_model_replaced() -> None:
+    # 261203: the model answered a reel batch with the episode's opening lines.
+    cues = _plain("他那時候就特地來了郵院就是", "有時候阻礙你的就是這些制度", "比如說你在實驗室要寫論文")
+    output = _refine(cues, ["他那時候就特地來了友院，", "大家好，今天也要來講一下，", "為什麼我要出這本書的心情。"])
+    assert output[0]["text"] == "他那時候就特地來了友院，"  # the real correction survives
+    assert output[1]["text"] == "有時候阻礙你的就是這些制度"
+    assert output[2]["text"] == "比如說你在實驗室要寫論文"
+
+
+def test_refine_batch_keeps_a_lone_full_cue_fix() -> None:
+    # 261203 closing line: 月至初滿 is the ASR for 悅知出版; no character in common.
+    cues = _plain("十二月十七號", "月至初滿", "那再麻煩大家")
+    output = _refine(cues, ["十二月十七號，", "悅知出版。", "那再麻煩大家，"])
+    assert [c["text"] for c in output] == ["十二月十七號，", "悅知出版。", "那再麻煩大家，"]
 
 
 def test_local_refine_sends_the_completion_budget(tmp_path, monkeypatch) -> None:

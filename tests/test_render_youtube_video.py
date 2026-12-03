@@ -38,3 +38,5 @@ def test_video_ends_with_its_audio(tmp_path: Path) -> None:
     # neither a still-image tail past the audio nor audio cut back to a whole frame
     assert abs(_seconds(output, "format=duration") - expected) < 0.1
     assert abs(_seconds(output, "stream=duration", "a") - expected) < 0.1
+    # the still image may stop up to one frame (1 s at the default 1 fps) before the audio
+    assert -1.0 <= _seconds(output, "stream=duration", "v") - expected <= 0.1

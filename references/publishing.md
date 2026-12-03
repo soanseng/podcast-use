@@ -66,9 +66,10 @@ Refinement rules:
 - Prefer glossary spellings
 - zh-Hant projects: prefer Traditional Chinese
 - If uncertain, leave original text
-- A refined cue that no longer resembles its source (under 50% similar, punctuation ignored) keeps
-  the original text: the model sometimes answers a batch with unrelated lines from the reference
-  context. A correct full-cue fix (e.g. 月至初滿 → 悅知出版) is kept out too, so make those by hand.
+- When most cues of a batch no longer resemble their source (under 50% similar, punctuation
+  ignored), the model replaced the batch with unrelated lines from the reference context: those cues
+  keep their original text. A lone full-cue fix (e.g. 月至初滿 → 悅知出版) still goes through, as can
+  a lone replaced cue, so spot-check cues whose wording changed completely.
 
 Optional standalone refine:
 

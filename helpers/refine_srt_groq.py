@@ -216,9 +216,9 @@ def chat_json(
 
 
 # Below this similarity (punctuation and spaces ignored) a refined cue no longer resembles its
-# source: the model replaced it instead of correcting it. On 261203 a whole reel batch came back
-# as the episode's opening lines. Cost: a correct full-cue fix (e.g. 月至初滿 -> 悅知出版) is
-# also kept as the original, so such fixes need a manual pass.
+# source. One such cue can be a real fix (月至初滿 -> 悅知出版 shares no character); most of a
+# batch drifting means the model replaced the batch instead of correcting it (261203: a reel
+# batch came back as the episode's opening lines), so only then are those cues kept as-is.
 REWRITE_SIMILARITY = 0.5
 
 
@@ -298,10 +298,16 @@ def refine_batch(
             for original, item in zip(cues, refined, strict=True):
                 if int(item.get("index")) != original["index"]:
                     raise ValueError("model changed cue ordering or indexes")
-                text = str(item.get("text", "")).strip()
-                if not text or is_rewrite(original["text"], text):
-                    text = original["text"]
+                text = str(item.get("text", "")).strip() or original["text"]
                 output.append({"index": original["index"], "timing": original["timing"], "text": text})
+            drifted = [i for i, (o, c) in enumerate(zip(cues, output)) if is_rewrite(o["text"], c["text"])]
+            if len(drifted) * 2 > len(cues):
+                print(
+                    f"refine: {len(drifted)}/{len(cues)} cues replaced, not corrected; kept the originals",
+                    file=sys.stderr,
+                )
+                for i in drifted:
+                    output[i]["text"] = cues[i]["text"]
             return output
         except Exception as exc:  # noqa: BLE001
             last_error = exc
