@@ -139,3 +139,28 @@ def test_chunk_words_duration_cap_splits_long_runs() -> None:
 def test_cue_text_joins_cjk_without_spaces() -> None:
     chunk = [{"word": "大家好"}, {"word": "歡迎"}, {"word": "來到"}]
     assert cue_text(chunk) == "大家好歡迎來到"
+
+
+def test_cli_branded_shifts_by_header_and_writes_branded_srt(sample_edit: Path) -> None:
+    import json
+    import subprocess
+    import sys
+
+    audio = sample_edit.parent / "episode.wav"
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono", "-t", "2", str(audio)],
+        check=True,
+    )
+    (sample_edit / "edl.draft.json").write_text(json.dumps([{"source": "episode", "start": 0.0, "end": 1.9}]))
+    helper = Path(__file__).resolve().parents[1] / "helpers" / "build_subtitles.py"
+    cmd = [sys.executable, str(helper), str(audio), "--edit-dir", str(sample_edit), "--branded"]
+
+    missing = subprocess.run(cmd, capture_output=True, text=True)
+    assert missing.returncode != 0  # no wrap report yet: must not silently write an unshifted SRT
+    assert not (sample_edit / "final_branded.srt").exists()
+
+    (sample_edit / "final_branded.json").write_text(json.dumps({"header_seconds": 15.3}))
+    subprocess.run(cmd, check=True, capture_output=True, text=True)
+    srt = (sample_edit / "final_branded.srt").read_text()
+    assert srt.splitlines()[1].startswith("00:00:15,300 -->")  # first word at 0.0 + header
+    assert not (sample_edit / "final.srt").exists()  # talk-only SRT left untouched

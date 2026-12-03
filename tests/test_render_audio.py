@@ -174,3 +174,43 @@ def test_render_segments_gain_reduces_level(tmp_path: Path) -> None:
         quiet_db = _max_volume_db(quiet)
 
     assert quiet_db == pytest.approx(loud_db - 20.0, abs=0.6)
+
+
+def test_render_cli_auto_folds_left_only_source(tmp_path: Path) -> None:
+    import sys
+
+    from check_channels import channel_levels
+
+    source = tmp_path / "episode.wav"
+    _make_tone(source, seconds=2.0)  # mono tone
+    left_only = tmp_path / "stereo.wav"
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-v", "error", "-i", str(source),
+            "-af", "pan=stereo|c0=c0|c1=0.0*c0", str(left_only),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    edit_dir = tmp_path / "edit"
+    edit_dir.mkdir()
+    (edit_dir / "edl.draft.json").write_text(
+        '[{"source": "stereo", "start": 0.0, "end": 1.0}]', encoding="utf-8"
+    )
+    subprocess.run(
+        [
+            sys.executable,
+            str(Path(__file__).resolve().parents[1] / "helpers" / "render_audio.py"),
+            str(left_only),
+            "--edit-dir", str(edit_dir),
+            "--preview",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    preview = edit_dir / "preview.mp3"
+    assert preview.exists()
+    levels = channel_levels(preview)
+    assert len(levels) == 2
+    assert abs(levels[0] - levels[1]) < 1.0

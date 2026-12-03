@@ -7,6 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from check_channels import channel_levels, fold_filter
 from edl_io import effective_range, load_segments, resolve_edl_path, segment_duration
 
 
@@ -159,6 +160,7 @@ def render_segments(
     edge_pad: float,
     sample_rate: int,
     channels: int,
+    folds: dict[str, str | None] | None = None,
     source_durations: dict[str, float] | None = None,
 ) -> list[Path]:
     rendered: list[Path] = []
@@ -194,6 +196,10 @@ def render_segments(
             source_duration=durations[segment["source"]],
         )
         speed = max(float(segment.get("speed", 1.0) or 1.0), 1e-6)
+        chain = segment_filter_chain(segment, (end - start) / speed)
+        fold = (folds or {}).get(segment["source"])
+        if fold:
+            chain = f"{fold},{chain}"
         cmd = [
             "ffmpeg",
             "-y",
@@ -204,7 +210,7 @@ def render_segments(
             "-i",
             str(audio_path),
             "-af",
-            segment_filter_chain(segment, (end - start) / speed),
+            chain,
             *common_output,
             str(out_path),
         ]
@@ -357,6 +363,16 @@ def main() -> None:
         default=13500,
         help="Low-pass filter cutoff for hiss reduction",
     )
+    parser.add_argument(
+        "--channels",
+        choices=["auto", "mono", "stereo"],
+        default="auto",
+        help=(
+            "Channel policy. auto (default): voice on one channel only -> copy the live channel"
+            " to both sides; balanced stereo -> average to identical L/R; mono stays mono."
+            " stereo: keep the source layout untouched."
+        ),
+    )
     args = parser.parse_args()
 
     audio_paths = [path.resolve() for path in args.audio]
@@ -380,7 +396,7 @@ def main() -> None:
         for stem, path in audio_map.items()
         if (duration := probe_duration(path)) is not None
     }
-    sample_rate, channels = probe_audio_format(audio_paths[0])
+    sample_rate, _ = probe_audio_format(audio_paths[0])
     edl_path = resolve_edl_path(edit_dir, args.edl)
     _, segments = load_segments(
         edit_dir,
@@ -388,6 +404,36 @@ def main() -> None:
         edl_path=edl_path,
         source_durations=source_durations,
     )
+    # Channel policy is derived from the sources the EDL actually uses, so it cannot depend
+    # on the order the audio paths were given in.
+    referenced = sorted(
+        {segment["source"] for segment in segments if segment.get("source")} or {audio_paths[0].stem}
+    )
+    if args.channels == "mono":
+        channels = 1
+    elif args.channels == "stereo":
+        channels = 2
+    else:  # auto: keep all-mono edits mono, fold stereo voices to identical L/R
+        channel_counts = [probe_audio_format(audio_map[stem])[1] for stem in referenced]
+        channels = 2 if any(count >= 2 for count in channel_counts) else 1
+    folds: dict[str, str | None] = {}
+    for stem in referenced:
+        levels = channel_levels(audio_map[stem])
+        shown = "/".join(f"{level:.1f}" for level in levels)
+        if args.channels == "stereo":
+            folds[stem] = None
+            print(f"channels[{stem}]: {shown} dB, kept as is (--channels stereo)")
+            continue
+        fold = fold_filter(levels, layout="mono" if channels == 1 else "stereo")
+        folds[stem] = fold
+        if fold is None:
+            print(f"channels[{stem}]: {shown} dB, kept as is")
+        elif "c0=c0|c1=c0" in fold:
+            print(f"channels[{stem}]: {shown} dB, right channel dead -> left copied to both")
+        elif "c0=c1|c1=c1" in fold:
+            print(f"channels[{stem}]: {shown} dB, left channel dead -> right copied to both")
+        else:
+            print(f"channels[{stem}]: {shown} dB, L/R averaged to identical channels")
 
     if args.only_segment is not None:
         if args.only_segment < 0 or args.only_segment >= len(segments):
@@ -427,6 +473,7 @@ def main() -> None:
             edge_pad=edge_pad,
             sample_rate=sample_rate,
             channels=channels,
+            folds=folds,
             source_durations=source_durations,
         )
         concat_segments(

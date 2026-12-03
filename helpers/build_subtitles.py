@@ -100,9 +100,10 @@ def build_cues(
     source_durations: dict[str, float] | None = None,
     max_gap: float = DEFAULT_MAX_GAP,
     max_cue_seconds: float | None = DEFAULT_MAX_CUE_SECONDS,
+    offset: float = 0.0,
 ) -> list[dict]:
     cues: list[dict] = []
-    output_offset = 0.0
+    output_offset = offset
     durations = source_durations or {}
     for segment in edl:
         speed = max(float(segment.get("speed", 1.0) or 1.0), 1e-6)
@@ -219,6 +220,21 @@ def main() -> None:
         default=40.0,
         help="Pad per segment in milliseconds, must match render_audio.py (default: 40)",
     )
+    offset_group = parser.add_mutually_exclusive_group()
+    offset_group.add_argument(
+        "--offset-seconds",
+        type=float,
+        default=0.0,
+        help="Shift all cues later by this many seconds",
+    )
+    offset_group.add_argument(
+        "--branded",
+        action="store_true",
+        help=(
+            "Subtitles for final_branded.mp3: shift cues by header_seconds from "
+            "<edit_dir>/final_branded.json and default the output to final_branded.srt"
+        ),
+    )
     parser.add_argument(
         "--refine-model",
         default="qwen/qwen3.8-27b",
@@ -261,7 +277,15 @@ def main() -> None:
     if missing:
         sys.exit(f"audio not found: {', '.join(missing)}")
     edit_dir = (args.edit_dir or (audio_paths[0].parent / "edit")).resolve()
-    output_path = args.output or (edit_dir / "final.srt")
+    offset = max(0.0, args.offset_seconds)
+    default_name = "final.srt"
+    if args.branded:
+        report_path = edit_dir / "final_branded.json"
+        if not report_path.exists():
+            sys.exit(f"--branded needs {report_path} (run brand_audio.py wrap first)")
+        offset = float(json.loads(report_path.read_text())["header_seconds"])
+        default_name = "final_branded.srt"
+    output_path = args.output or (edit_dir / default_name)
 
     words_by_source = {path.stem: load_words(edit_dir, path.stem) for path in audio_paths}
     source_durations = {
@@ -285,6 +309,7 @@ def main() -> None:
         source_durations=source_durations,
         max_gap=max(0.0, args.max_gap),
         max_cue_seconds=max(0.1, args.max_cue_seconds) if args.max_cue_seconds > 0 else None,
+        offset=offset,
     )
     if not cues:
         sys.exit("no subtitle cues generated")
