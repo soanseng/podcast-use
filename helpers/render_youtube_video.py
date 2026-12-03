@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from render_audio import probe_duration
+
 
 def run(cmd: list[str]) -> None:
     subprocess.run(cmd, check=True)
@@ -72,6 +74,9 @@ def main() -> None:
 
     if not audio_input.exists():
         sys.exit(f"rendered audio not found: {audio_input}")
+    duration = probe_duration(audio_input)
+    if not duration:
+        sys.exit(f"cannot read the duration of {audio_input}")
 
     cmd = [
         "ffmpeg",
@@ -94,7 +99,10 @@ def main() -> None:
         "stillimage",
         "-pix_fmt",
         "yuv420p",
-        "-shortest",
+        # Cap at the audio length. -shortest let the looped still run past the audio
+        # (261203: 2030 s video for 1995 s audio) and can also cut the audio to a whole frame.
+        "-t",
+        f"{duration:.3f}",
     ]
 
     if args.copy_audio:
