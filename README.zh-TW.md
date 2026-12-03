@@ -130,7 +130,7 @@ Grok 若已安裝 skill，也可直接用 slash command：`/podcast-use`。
 7. **驗證 + preview**（`edit/preview.mp3`）
 8. 你聽過後給修改意見
 9. **批准 EDL → final**（`edit/final.mp3`）
-10. 可選包裝：字幕、封面、YouTube 影片、reels、show notes、社群貼文（FB 約 2000 字、Threads/X 500 字內）
+10. 可選包裝：字幕、封面、YouTube 影片、reels（每則附約 100 字說明）、show notes、社群貼文（FB 約 2000 字、Threads/X 500 字內）
 
 **不要跳過批准。** Final 音訊應來自 approved EDL。
 
@@ -350,7 +350,7 @@ helpers/                 # 可執行工具
 | `refine_srt_local.py` | 字幕校正（本地 qwen36-genesis） |
 | `punctuate_words_local.py` | word-level 標點 pass（斷點對齊標點） |
 | `render_youtube_video.py` | YouTube 靜態影片 |
-| `render_reels.py` | 直式短影片 |
+| `render_reels.py` | 直式短影片 + 每則 reel 說明文字（`reels/<id>.txt`） |
 | `generate_image.py` | 本地生圖 |
 | `init_deliverables.py` | 文案骨架 |
 

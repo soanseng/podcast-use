@@ -6,7 +6,7 @@ from pathlib import Path
 
 TEMPLATE = """{
   "global_style": "Bold editorial collage with cinematic lighting and strong typography space",
-  "global_note": "Keep reels between 30 and 60 seconds. Prioritize one idea per reel. Reels must be vertical 9:16. Every reel image includes at least one person, styled to match.",
+  "global_note": "Keep reels between 30 and 60 seconds. Prioritize one idea per reel. Reels must be vertical 9:16. Every reel image includes at least one person, styled to match. Every reel needs a caption: ~100 characters of post text in the episode language (render_reels.py refuses empty captions).",
   "reels": [
     {
       "id": "reel_01",
@@ -19,7 +19,8 @@ TEMPLATE = """{
       "style_tag": "cinematic philosophical",
       "aspect_ratio": "9:16",
       "image_prompt": "A thoughtful Taiwanese podcast visual about AI multiplying human time: one person mid-revelation at the center, cinematic, editorial, vertical, strong focal subject, modern but human.",
-      "intro": "本集精華"
+      "intro": "本集精華",
+      "caption": ""
     }
   ]
 }

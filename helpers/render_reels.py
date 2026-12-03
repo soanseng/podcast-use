@@ -10,6 +10,18 @@ from pathlib import Path
 from build_subtitles import chunk_words, format_srt_timestamp, load_words
 from generate_image import generate_image_file
 
+# Each reel ships with a post caption of about 100 characters (zh: ~100 字).
+REEL_CAPTION_CHARS = (80, 130)
+
+
+def caption_length_warning(caption: str) -> str | None:
+    """Return a warning when a reel caption is far from the ~100-character target."""
+    lo, hi = REEL_CAPTION_CHARS
+    count = len(caption.strip())
+    if lo <= count <= hi:
+        return None
+    return f"caption is {count} chars; target ~100 ({lo}-{hi})"
+
 
 def run(cmd: list[str]) -> None:
     subprocess.run(cmd, check=True)
@@ -201,6 +213,10 @@ def main() -> None:
     if not reels:
         sys.exit("reels plan is empty")
 
+    missing_captions = [reel["id"] for reel in reels if not str(reel.get("caption", "")).strip()]
+    if missing_captions:
+        sys.exit(f"missing caption (~100-char post text) for reels: {', '.join(missing_captions)}")
+
     reels_dir = edit_dir / "reels"
     reels_dir.mkdir(parents=True, exist_ok=True)
     image_model = (
@@ -226,6 +242,10 @@ def main() -> None:
         duration = end - start
         if duration < 30 or duration > 60:
             print(f"warning: reel {reel_id} duration is {duration:.1f}s; recommended 30-60s")
+        caption = str(reel["caption"]).strip()
+        warning = caption_length_warning(caption)
+        if warning:
+            print(f"warning: reel {reel_id} {warning}")
 
         source_audio = audio_map[source]
         words = load_words(edit_dir, source)
@@ -237,6 +257,7 @@ def main() -> None:
         reel_srt = reels_dir / f"{reel_id}.srt"
         reel_image = reels_dir / f"{reel_id}.png"
         reel_output = reels_dir / f"{reel_id}.mp4"
+        (reels_dir / f"{reel_id}.txt").write_text(caption + "\n", encoding="utf-8")
 
         extract_audio_clip(source_audio, start, end, reel_audio)
         cues = build_clip_cues(clip_words, clip_start=start, max_words=max(1, args.max_words))

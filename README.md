@@ -128,7 +128,7 @@ You can also invoke it as a slash command in Grok when the skill is installed: `
 7. **Validate + preview** (`edit/preview.mp3`)
 8. You listen and request changes if needed
 9. **Approve EDL → final render** (`edit/final.mp3`)
-10. Optional packaging: subtitles, covers, YouTube video, reels, show notes, social posts (Facebook ~2000 chars, Threads/X <=500 chars)
+10. Optional packaging: subtitles, covers, YouTube video, reels (each with a ~100-char caption), show notes, social posts (Facebook ~2000 chars, Threads/X <=500 chars)
 
 **Do not skip approval.** Final audio should come from an approved EDL.
 
@@ -377,7 +377,7 @@ helpers/                     # executable tools
 | `punctuate_words_local.py` | Word-level punctuation pass for cue breaks |
 | `render_youtube_video.py` | Static-image YouTube MP4 |
 | `init_reels_plan.py` | Reels plan skeleton |
-| `render_reels.py` | Vertical short videos |
+| `render_reels.py` | Vertical short videos + per-reel caption file (`reels/<id>.txt`) |
 | `generate_image.py` | Local image generation |
 | `init_deliverables.py` | Show notes / timestamps skeletons |
 

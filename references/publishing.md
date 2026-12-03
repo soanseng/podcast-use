@@ -7,7 +7,7 @@ Use only in `publish` mode or when the user explicitly asks for upload assets.
 - `final.mp3`
 - `final.srt`
 - `final.mp4` (static cover + audio)
-- `reels/` (if requested)
+- `reels/` (if requested): each reel's clip plus `<id>.txt` caption (~100 字)
 - `show_notes.md`
 - `timestamps.txt`
 - `youtube_description.md`
@@ -128,7 +128,8 @@ uv run helpers/render_youtube_video.py /path/to/audio.wav \
 2. Propose 5–8 candidate segments with hooks
 3. User picks
 4. Confirm vertical 9:16, style, text-in-image preference
-5. Fill `reels_plan.json` and render
+5. Write each reel's `caption`: ~100 characters (80–130) of post text in the episode language
+6. Fill `reels_plan.json` and render
 
 ```bash
 uv run helpers/init_reels_plan.py --edit-dir /path/to/edit
@@ -136,6 +137,13 @@ uv run helpers/render_reels.py /path/to/audio.wav --edit-dir /path/to/edit --gen
 ```
 
 Each reel should usually be 30–60s, one idea, strong opening hook, with subtitles.
+
+Caption (`caption` in `reels_plan.json`, written to `reels/<id>.txt`):
+
+- ~100 characters, one idea: the reel's hook in plain words + why it matters + listen link placeholder
+- Only claims the clip actually makes; no fabricated quotes
+- 1–2 hashtags at most
+- `render_reels.py` refuses a plan with an empty caption and warns outside 80–130 characters
 
 ## QA before “done”
 
