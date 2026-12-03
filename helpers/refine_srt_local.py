@@ -144,6 +144,7 @@ def main() -> None:
                 reference_context=reference_context,
                 json_mode=args.json_mode,
                 disable_thinking=not args.thinking and local_llm.thinking_toggle_supported(args.base_url),
+                max_tokens=max_tokens,
                 reasoning_effort=args.reasoning or local_llm.refine_reasoning(args.base_url),
             )
         )

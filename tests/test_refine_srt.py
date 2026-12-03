@@ -44,13 +44,14 @@ class _Client:
 
 def _cues(count: int = 1) -> list[dict]:
     return [
-        {"index": index, "timing": f"00:00:0{index},000 --> 00:00:0{index},900", "text": f"原文 {index}"}
+        {"index": index, "timing": f"00:00:0{index},000 --> 00:00:0{index},900", "text": f"歡迎收聽西心事務所第{index}集"}
         for index in range(1, count + 1)
     ]
 
 
-def _payload(count: int = 1, suffix: str = "校正後") -> str:
-    items = ",".join(f'{{"index":{i},"text":"{suffix} {i}"}}' for i in range(1, count + 1))
+def _payload(count: int = 1) -> str:
+    # A typical ASR fix: 西心 -> 析心 plus punctuation.
+    items = ",".join(f'{{"index":{i},"text":"歡迎收聽析心事務所第{i}集。"}}' for i in range(1, count + 1))
     return "{" + f'"cues":[{items}]' + "}"
 
 
@@ -67,7 +68,7 @@ def test_refine_batch_preserves_indexes_and_timings() -> None:
     )
     assert [item["index"] for item in output] == [1, 2]
     assert output[0]["timing"] == _cues(2)[0]["timing"]
-    assert output[0]["text"] == "校正後 1"
+    assert output[0]["text"] == "歡迎收聽析心事務所第1集。"
 
 
 def test_refine_batch_local_defaults_disable_thinking_and_json_mode() -> None:
@@ -109,7 +110,7 @@ def test_refine_batch_drops_thinking_toggle_when_provider_rejects_it() -> None:
         json_mode=False,
         disable_thinking=True,
     )
-    assert output[0]["text"] == "校正後 1"
+    assert output[0]["text"] == "歡迎收聽析心事務所第1集。"
     assert len(client.completions.calls) == 2
     assert "extra_body" not in client.completions.calls[1]
 
@@ -145,7 +146,7 @@ def test_refine_batch_retries_on_empty_completion() -> None:
         glossary_terms=[],
         reference_context="",
     )
-    assert output[0]["text"] == "校正後 1"
+    assert output[0]["text"] == "歡迎收聽析心事務所第1集。"
     retry = client.completions.calls[1]
     assert "response_format" not in retry
     assert retry["max_tokens"] >= 4096
@@ -286,3 +287,48 @@ def test_chat_json_retries_low_when_thinking_cannot_be_disabled() -> None:
     assert payload == {"ok": True}
     assert client.completions.calls[1]["reasoning_effort"] == "off"
     assert client.completions.calls[2]["reasoning_effort"] == "low"
+
+
+def test_refine_batch_keeps_cues_the_model_replaced() -> None:
+    # 261203: the model answered a reel batch with the episode's opening lines.
+    cues = [
+        {"index": 1, "timing": "00:00:01,000 --> 00:00:02,000", "text": "他那時候就特地來了郵院就是"},
+        {"index": 2, "timing": "00:00:02,000 --> 00:00:03,000", "text": "有時候阻礙你的就是這些制度"},
+    ]
+    reply = (
+        '{"cues":[{"index":1,"text":"他那時候就特地來了友院，"},'
+        '{"index":2,"text":"大家好，今天也要來講一下為什麼我要出這本書。"}]}'
+    )
+    output = refine_batch(
+        client=_Client([_Response(reply)]),
+        model="m",
+        fallback_model=None,
+        cues=cues,
+        language="zh-Hant",
+        glossary_terms=[],
+        reference_context="",
+    )
+    assert output[0]["text"] == "他那時候就特地來了友院，"  # real correction kept
+    assert output[1]["text"] == "有時候阻礙你的就是這些制度"  # replacement rejected
+
+
+def test_local_refine_sends_the_completion_budget(tmp_path, monkeypatch) -> None:
+    import sys
+
+    import refine_srt_local
+
+    srt = tmp_path / "final.srt"
+    srt.write_text("1\n00:00:01,000 --> 00:00:02,000\n大家好\n\n2\n00:00:02,000 --> 00:00:03,000\n謝謝\n", encoding="utf-8")
+    seen: list[int | None] = []
+
+    def fake_refine_batch(**kwargs):
+        seen.append(kwargs.get("max_tokens"))
+        return [{"index": c["index"], "timing": c["timing"], "text": c["text"]} for c in kwargs["cues"]]
+
+    monkeypatch.setattr(refine_srt_local, "refine_batch", fake_refine_batch)
+    monkeypatch.setattr(refine_srt_local.local_llm, "make_refine_client", lambda **_: object())
+    monkeypatch.setattr(sys, "argv", ["refine_srt_local.py", str(srt), "--max-tokens", "9000"])
+
+    refine_srt_local.main()
+
+    assert seen == [9000]  # was dropped: the model ran on its default budget and truncated batches

@@ -3,7 +3,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from openai import OpenAI
@@ -213,6 +215,20 @@ def chat_json(
         return extract_json_object(content)
 
 
+# Below this similarity (punctuation and spaces ignored) a refined cue no longer resembles its
+# source: the model replaced it instead of correcting it. On 261203 a whole reel batch came back
+# as the episode's opening lines. Cost: a correct full-cue fix (e.g. 月至初滿 -> 悅知出版) is
+# also kept as the original, so such fixes need a manual pass.
+REWRITE_SIMILARITY = 0.5
+
+
+def is_rewrite(original: str, refined: str) -> bool:
+    """True when `refined` replaces `original` instead of correcting it."""
+    source = re.sub(r"[\W_]+", "", original)
+    if not source:
+        return False
+    return SequenceMatcher(None, source, re.sub(r"[\W_]+", "", refined)).ratio() < REWRITE_SIMILARITY
+
 
 def refine_batch(
     *,
@@ -283,7 +299,7 @@ def refine_batch(
                 if int(item.get("index")) != original["index"]:
                     raise ValueError("model changed cue ordering or indexes")
                 text = str(item.get("text", "")).strip()
-                if not text:
+                if not text or is_rewrite(original["text"], text):
                     text = original["text"]
                 output.append({"index": original["index"], "timing": original["timing"], "text": text})
             return output
