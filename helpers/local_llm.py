@@ -89,8 +89,16 @@ def refine_base_url(base_url_override: str | None = None) -> str:
     return url
 
 
-def refine_api_key() -> str:
-    key = get_setting("PODCAST_REFINE_API_KEY") or get_setting("LITELLM_MASTER_KEY")
+def refine_api_key(base_url_override: str | None = None) -> str:
+    """Provider key for cloud endpoints; the local proxy always takes LITELLM_MASTER_KEY.
+
+    Without the local check, `--base-url <local proxy>` sent the cloud PODCAST_REFINE_API_KEY
+    and the proxy answered 401.
+    """
+    if thinking_toggle_supported(base_url_override):
+        key = get_setting("LITELLM_MASTER_KEY")
+    else:
+        key = get_setting("PODCAST_REFINE_API_KEY") or get_setting("LITELLM_MASTER_KEY")
     if not key:
         sys.exit(
             "No refine API key. Set PODCAST_REFINE_API_KEY (any OpenAI-compatible provider)\n"
@@ -108,14 +116,13 @@ def thinking_toggle_supported(base_url_override: str | None = None) -> bool:
 def refine_reasoning(base_url_override: str | None = None) -> str | None:
     """Reasoning effort for cloud refine models (none by default: JSON tasks do not need it).
 
-    Local llama-server endpoints use the enable_thinking toggle instead and get None.
+    Local llama-server endpoints use the enable_thinking toggle instead and always get None:
+    PODCAST_REFINE_REASONING is a cloud setting, and sending it to the local model alongside
+    the toggle produced empty completions on every batch (episode 261105).
     """
-    setting = get_setting("PODCAST_REFINE_REASONING")
-    if setting:
-        return setting
     if thinking_toggle_supported(base_url_override):
         return None
-    return "none"
+    return get_setting("PODCAST_REFINE_REASONING") or "none"
 
 
 def make_client(*, timeout: float = 1800.0, base_url_override: str | None = None) -> OpenAI:
@@ -133,7 +140,7 @@ def make_client(*, timeout: float = 1800.0, base_url_override: str | None = None
 def make_refine_client(*, timeout: float = 600.0, base_url_override: str | None = None) -> OpenAI:
     """Client for the refinement model: any OpenAI-compatible endpoint, local or cloud."""
     return OpenAI(
-        api_key=refine_api_key(),
+        api_key=refine_api_key(base_url_override),
         base_url=refine_base_url(base_url_override),
         timeout=timeout,
         max_retries=2,
